@@ -1,0 +1,20 @@
+{
+  "schema": "s03-candidate-v1",
+  "platform": {"distro": "debian", "distro_version": "13", "arch": "amd64", "kernel_release": "0.0.0-fixture-amd64", "kernel_package": "linux-image-0.0.0-fixture-amd64", "kernel_package_version": "0.0.0-fixture1"},
+  "monitoring_contract": 3,
+  "binaries": {
+    "panel": {"arch": "amd64", "version": "0.0.0-fixture-panel", "source_commit": "1111111111111111111111111111111111111111", "artifact_sha256": "1111111111111111111111111111111111111111111111111111111111111111", "binary_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+    "panel-xray": {"arch": "amd64", "version": "0.0.0-fixture-panel-xray", "source_commit": "2222222222222222222222222222222222222222", "artifact_sha256": "2222222222222222222222222222222222222222222222222222222222222222", "binary_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
+    "mon-server": {"arch": "amd64", "version": "0.0.0-fixture-monitoring", "source_commit": "3333333333333333333333333333333333333333", "artifact_sha256": "3333333333333333333333333333333333333333333333333333333333333333", "binary_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"},
+    "mon-client": {"arch": "amd64", "version": "0.0.0-fixture-monitoring", "source_commit": "3333333333333333333333333333333333333333", "artifact_sha256": "4444444444444444444444444444444444444444444444444444444444444444", "binary_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"},
+    "mon-client-xray": {"arch": "amd64", "version": "0.0.0-fixture-client-xray", "source_commit": "5555555555555555555555555555555555555555", "artifact_sha256": "5555555555555555555555555555555555555555555555555555555555555555", "binary_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"}
+  },
+  "modules": {
+    "wireguard": {"package": "linux-image-0.0.0-fixture-amd64", "package_version": "0.0.0-fixture1", "vermagic": "0.0.0-fixture-amd64 SMP mod_unload", "build_id": "abababababababababababababababababababab", "module_sha256": "abababababababababababababababababababababababababababababababab", "artifact_sha256": "6666666666666666666666666666666666666666666666666666666666666666"},
+    "amneziawg": {"package": "fixture-amneziawg-modules", "package_version": "0.0.0-fixture2", "vermagic": "0.0.0-fixture-amd64 SMP mod_unload", "build_id": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd", "module_sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd", "artifact_sha256": "7777777777777777777777777777777777777777777777777777777777777777"}
+  },
+  "tools": {
+    "wg": {"arch": "amd64", "package": "wireguard-tools", "package_version": "0.0.0-fixture3", "artifact_sha256": "8888888888888888888888888888888888888888888888888888888888888888"},
+    "awg": {"arch": "amd64", "package": "amneziawg-tools", "package_version": "0.0.0-fixture4", "artifact_sha256": "9999999999999999999999999999999999999999999999999999999999999999"}
+  }
+}
