@@ -64,7 +64,7 @@ def move(source, target, index=0):
              "SOURCE_FENCED": ["sourceStopped", "sourceScopeRevoked", "sourceMembershipRevoked",
                                "oldGenerationRestartBlocked", "revocationVerified"],
              "TARGET_APPLIED": ["sourceFenceProven", "targetRuntimeAck"],
-             "TARGET_VERIFIED": ["targetIndependentProbes"]}
+             "TARGET_VERIFIED": ["targetIndependentProbes", "targetEgressVerified"]}
     steps = ["PLAN", "RESERVED", "STAGED"]
     if active:
         steps.append("SOURCE_REPLACED")

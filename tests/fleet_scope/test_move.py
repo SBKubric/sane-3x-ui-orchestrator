@@ -18,13 +18,17 @@ class MoveTest(unittest.TestCase):
             self.assertEqual(before, (self.data, plan))
 
     def test_move_has_scoped_staging_intent_but_proves_nothing(self):
-        for activation, index in (("ACTIVE", 0), ("STANDBY", 3)):
-            with self.subTest(activation=activation):
-                result = self.check(move(self.a, self.b, index=index))
-                self.assertEqual(dict(scope="synthetic-only", kind="EDGE_MOVE", runtime_proven=False,
-                                      executed=False, fence_proven=False), result)
-                for flag in ("runtime_proven", "executed", "fence_proven"):
-                    self.assertIs(result[flag], False)
+        for direction, source, target in (("A→B", self.a, self.b), ("B→A", self.b, self.a)):
+            for activation, index in (("ACTIVE", 0), ("STANDBY", 3)):
+                with self.subTest(direction=direction, activation=activation):
+                    plan = move(source, target, index=index)
+                    self.assertCountEqual(plan["gates"]["TARGET_VERIFIED"],
+                                          ["targetIndependentProbes", "targetEgressVerified"])
+                    result = self.check(plan, source=source["chainId"], target=target["chainId"])
+                    self.assertEqual(dict(scope="synthetic-only", kind="EDGE_MOVE", runtime_proven=False,
+                                          executed=False, fence_proven=False), result)
+                    for flag in ("runtime_proven", "executed", "fence_proven"):
+                        self.assertIs(result[flag], False)
         # Generation is compared only within the moving node's fence scope.
         self.b["issuedThrough"][self.b["activePath"][0]] = "99999999999999999999999"
         self.assertFalse(self.check(move(self.a, self.b))["fence_proven"])
@@ -136,6 +140,24 @@ class MoveTest(unittest.TestCase):
                     plan["gates"][phase].remove(requirement)
                     with self.assertRaisesRegex(FixtureError, "gates"):
                         self.check(plan)
+
+    def test_move_rejects_invalid_target_verification_requirements(self):
+        probes, egress = "targetIndependentProbes", "targetEgressVerified"
+        for direction, source, target in (("A→B", self.a, self.b), ("B→A", self.b, self.a)):
+            for activation, index in (("ACTIVE", 0), ("STANDBY", 3)):
+                for label, other, substitute in ((probes, egress, "independentTargetProbes"),
+                                                 (egress, probes, "targetRuntimeAck")):
+                    for invalid, requirements in (("omitted", [other]),
+                                                  ("substituted", [other, substitute]),
+                                                  ("duplicate", [other, label, label]),
+                                                  ("wrong_phase", [other])):
+                        with self.subTest(direction=direction, activation=activation, label=label, invalid=invalid):
+                            plan = move(source, target, index=index)
+                            plan["gates"]["TARGET_VERIFIED"] = requirements
+                            if invalid == "wrong_phase":
+                                plan["gates"]["TARGET_APPLIED"].append(label)
+                            with self.assertRaisesRegex(FixtureError, "invalid move gates"):
+                                self.check(plan, source=source["chainId"], target=target["chainId"])
 
     def test_move_cannot_smuggle_writes_or_omit_target_prerequisites(self):
         for key, value in (("actions", ["prune"]), ("outputPath", "/deployment/hosts.yml"),

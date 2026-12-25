@@ -153,7 +153,7 @@ def _check_move_sequence(plan, *, replace_active, published):
              "SOURCE_FENCED": {"sourceStopped", "sourceScopeRevoked", "sourceMembershipRevoked",
                                "oldGenerationRestartBlocked", "revocationVerified"},
              "TARGET_APPLIED": {"sourceFenceProven", "targetRuntimeAck"},
-             "TARGET_VERIFIED": {"targetIndependentProbes"}}
+             "TARGET_VERIFIED": {"targetIndependentProbes", "targetEgressVerified"}}
     if replace_active:
         steps.append("SOURCE_REPLACED")
         gates["SOURCE_REPLACED"] = {"replacementApplied", "replacementVerified"}
