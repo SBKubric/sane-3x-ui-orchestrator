@@ -1,0 +1,27 @@
+{
+  "schema": "s03-runtime-v1",
+  "kind": "fixture",
+  "platform": {"distro": "debian", "distro_version": "13", "arch": "amd64", "kernel_release": "0.0.0-fixture-amd64", "kernel_package": "linux-image-0.0.0-fixture-amd64", "kernel_package_version": "0.0.0-fixture1", "booted_kernel_release": "0.0.0-fixture-amd64"},
+  "monitoring_contract": 3,
+  "binaries": {
+    "panel": {"source": "running-process", "arch": "amd64", "version": "0.0.0-fixture-panel", "binary_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+    "panel-xray": {"source": "running-process", "arch": "amd64", "version": "0.0.0-fixture-panel-xray", "binary_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
+    "mon-server": {"source": "running-process", "arch": "amd64", "version": "0.0.0-fixture-monitoring", "binary_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"},
+    "mon-client": {"source": "running-process", "arch": "amd64", "version": "0.0.0-fixture-monitoring", "binary_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"},
+    "mon-client-xray": {"source": "running-process", "arch": "amd64", "version": "0.0.0-fixture-client-xray", "binary_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"}
+  },
+  "modules": {
+    "wireguard": {
+      "installed": {"package": "linux-image-0.0.0-fixture-amd64", "package_version": "0.0.0-fixture1", "vermagic": "0.0.0-fixture-amd64 SMP mod_unload", "build_id": "abababababababababababababababababababab", "module_sha256": "abababababababababababababababababababababababababababababababab"},
+      "loaded": {"source": "loaded-module", "build_id": "abababababababababababababababababababab"}
+    },
+    "amneziawg": {
+      "installed": {"package": "fixture-amneziawg-modules", "package_version": "0.0.0-fixture2", "vermagic": "0.0.0-fixture-amd64 SMP mod_unload", "build_id": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd", "module_sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"},
+      "loaded": {"source": "loaded-module", "build_id": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"}
+    }
+  },
+  "tools": {
+    "wg": {"arch": "amd64", "package": "wireguard-tools", "package_version": "0.0.0-fixture3"},
+    "awg": {"arch": "amd64", "package": "amneziawg-tools", "package_version": "0.0.0-fixture4"}
+  }
+}
