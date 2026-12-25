@@ -22,6 +22,9 @@ jobs:
           cache: pip
           cache-dependency-path: requirements.txt
 
+      - name: E01 offline topology and isolation tests (no live lab)
+        run: TMPDIR="$RUNNER_TEMP" python3 -B tests/lab/test_bootstrap.py -v
+
       - name: Install ansible-core and ansible-lint
         run: pip install -r requirements.txt
 
