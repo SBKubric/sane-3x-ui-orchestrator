@@ -56,10 +56,9 @@ fi
 tty=(); [ -t 0 ] && [ -t 1 ] && tty=(-t)
 docker run --rm "${tty[@]}" --network host \
   -v "$HOME/.ssh:/src-ssh:ro" -v "$(realpath "$pass"):/vault-pass:ro" \
-  -v "$PWD:/w" -v gal-3ax:/root/.ansible -w /w \
+  -v "$PWD:/w" -w /w \
   -e ANSIBLE_VAULT_PASSWORD_FILE=/vault-pass -e ANSIBLE_FORCE_COLOR="${ANSIBLE_FORCE_COLOR:-1}" \
   "$image" sh -c 'cp -r /src-ssh /root/.ssh && chown -R root:root /root/.ssh && chmod -R go-rwx /root/.ssh
     git config --global --add safe.directory "*" 2>/dev/null
-    ansible-galaxy collection install -r requirements.yml >/dev/null 2>&1 || true
     exec "$@"' _ "${cmd[@]}" "$@" 2>&1 | tee "$log"
 exit "${PIPESTATUS[0]}"

@@ -28,8 +28,8 @@ jobs:
       - name: Install ansible-core and ansible-lint
         run: pip install -r requirements.txt
 
-      - name: Install collections
-        run: ansible-galaxy collection install -r requirements.yml
+      - name: Panel TLS lifecycle with ansible-core only
+        run: python3 -B tests/panel/test_panel_tls.py -v
 
       - name: ansible-lint (profile from .ansible-lint)
         run: ansible-lint

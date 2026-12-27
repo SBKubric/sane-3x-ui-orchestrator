@@ -1,4 +1,3 @@
 ---
 profile: production
-exclude_paths:
-  - collections/
+offline: true
