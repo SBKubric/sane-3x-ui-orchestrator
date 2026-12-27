@@ -1,0 +1,10 @@
+---
+# Exercise the role without installing packages or touching the system TLS directory.
+- name: Panel TLS on a disposable directory
+  hosts: tls_fixture
+  gather_facts: false
+  tasks:
+    - name: Load the actual panel TLS tasks
+      ansible.builtin.import_role:
+        name: panel
+        tasks_from: tls

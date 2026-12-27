@@ -2,7 +2,6 @@
 vault.yml
 .vault-pass*
 *.retry
-/collections/
 .ansible/
 # Scanner and xray the hop role downloads for the neighbour target (hop_neighbour_cache).
 .cache/
