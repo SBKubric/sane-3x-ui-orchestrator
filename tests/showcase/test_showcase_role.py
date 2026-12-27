@@ -13,6 +13,7 @@ DNS record through the API (posted once, the key never printed, read only withou
 (green, an edge answering the cover's 200 for an unknown subscription, nginx down) and wipe.yml.
 """
 
+import errno
 import http.client
 import json
 import os
@@ -55,6 +56,7 @@ echo "$1" >>"$T/nginx-calls"
 case "$1" in
 test) exec $N -t ;;
 reload)
+    curl --noproxy '*' -fsS --max-time 5 -X POST http://127.0.0.1:{port_control}/ || exit $?
     if [ -f "$T/nginx.pid" ] && kill -0 "$(cat "$T/nginx.pid")" 2>/dev/null; then
         $N -s reload && sleep 1
     else
@@ -117,6 +119,18 @@ def free_port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+class ReleaseNginxPorts(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_POST(self):  # noqa: N802
+        for conf, reservation in self.server.reservations.items():
+            if (self.server.conf_dir / conf).is_file():
+                reservation.close()
+        self.send_response(204)
+        self.end_headers()
 
 
 def make_cert(directory, san, days=30):
@@ -210,13 +224,28 @@ class ShowcaseRoleTest(unittest.TestCase):
         (self.root / "welcome/index.nginx-debian.html").write_text(WELCOME)
         user = "user root;\n" if os.geteuid() == 0 else ""
         (self.root / "nginx.conf").write_text(NGINX_CONF.format(root=self.root, user=user))
-        for name, content in (("nginxctl", NGINXCTL.format(root=self.root)), ("fake-fail2ban", FAKE_FAIL2BAN),
+        # Don't give ephemeral ports back to the kernel while the stand-ins and Ansible use loopback.
+        # nginxctl gives up each reservation only when nginx is about to load that listener's config.
+        control = ThreadingHTTPServer(("127.0.0.1", 0), ReleaseNginxPorts)
+        self.addCleanup(control.server_close)
+        control.conf_dir = self.root / "conf.d"
+        control.reservations = {}
+        for conf in ("3ax-ui-showcase-acme.conf", "3ax-ui-showcase.conf"):
+            reservation = socket.socket()
+            self.addCleanup(reservation.close)
+            reservation.bind(("127.0.0.1", 0))
+            control.reservations[conf] = reservation
+        self.http_port, self.https_port = (s.getsockname()[1] for s in control.reservations.values())
+        threading.Thread(target=control.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+        self.addCleanup(control.shutdown)
+
+        nginxctl = NGINXCTL.format(root=self.root, port_control=control.server_port)
+        for name, content in (("nginxctl", nginxctl), ("fake-fail2ban", FAKE_FAIL2BAN),
                               ("acme-install.sh", FAKE_ACME_INSTALLER), ("acme.sh.fake", FAKE_ACME)):
             (self.root / name).write_text(content)
             (self.root / name).chmod(0o755)
         make_cert(self.root / "manual", f"DNS:{DOMAIN}")
         make_cert(self.root / "le", f"DNS:{DOMAIN}", days=90)
-        self.http_port, self.https_port = free_port(), free_port()
         self.edges = {name: EdgeServer(name, self.certs / "edge") for name in EDGES}
         self.dns = MockDNSExit(key=KEY, zone="example.test").start()
         post("/test/panel/reset", {"settings": SETTINGS})
@@ -287,6 +316,34 @@ class ShowcaseRoleTest(unittest.TestCase):
         return [name for name in EDGES for _ in self.edges[name].requests]
 
     # --- converge --------------------------------------------------------------------------------------------------
+    def test_nginx_ports_are_reserved_until_their_reload(self):
+        def assert_reserved(port):
+            with socket.socket() as candidate, self.assertRaises(OSError) as error:
+                candidate.bind(("127.0.0.1", port))
+            self.assertEqual(error.exception.errno, errno.EADDRINUSE)
+
+        def reload(conf, port):
+            (self.root / "conf.d" / conf).touch()
+            subprocess.run([str(self.root / "nginxctl"), "reload"], env=dict(env, NGINX_PORT=str(port)), check=True)
+
+        # Stand in for nginx's bind/listen at the point where nginxctl starts it.
+        nginx = self.root / "nginx"
+        nginx.write_text(f"""#!{sys.executable}
+import os, socket
+with socket.socket() as listener:
+    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    listener.bind(("127.0.0.1", int(os.environ["NGINX_PORT"])))
+    listener.listen()
+""")
+        nginx.chmod(0o755)
+        env = dict(os.environ, PATH=f"{self.root}:{os.environ['PATH']}")
+        assert_reserved(self.http_port)
+        assert_reserved(self.https_port)
+
+        reload("3ax-ui-showcase-acme.conf", self.http_port)
+        assert_reserved(self.https_port)
+        reload("3ax-ui-showcase.conf", self.https_port)
+
     def test_converges_walks_the_edges_and_reruns_clean(self):
         out = self.play()
         conf = self.conf()
