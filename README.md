@@ -14,7 +14,6 @@ mon-client). Design: [SBKubric/3ax-ui-monitoring#55](https://github.com/SBKubric
 ```
 ansible.cfg            roles path, root over ssh, no default inventory
 requirements.txt       ansible-core + ansible-lint (pinned)
-requirements.yml       collections (pinned)
 site.yml               converge: common -> panel -> hops -> panel inbounds again -> monserver -> monclient -> showcase
                        -> verify.yml
 wipe.yml               destroy state for a fresh start; refuses without -e wipe_confirm=yes
@@ -167,9 +166,12 @@ common_dns_fallback: ["192.0.2.53", "198.51.100.53"]
 Runs on the single host of group `panel` (decision #55, items 2, 5, 7). Every step converges and is
 skipped when the host already matches, so a second run reports `changed=0`.
 
-1. **TLS.** `community.crypto` makes an ECDSA P-256 key, a CSR and a self-signed certificate
+1. **TLS.** The role runs `files/panel_tls.py` on the panel using the system `python3-cryptography`
+   package to create an ECDSA P-256 key, a CSR and a self-signed certificate
    (10 years, `CA:TRUE`, SANs `IP:<panel_public_ip>` and `IP:127.0.0.1`) in `/etc/x-ui/tls/`. They are
-   created once; a new public IP (the SAN changes) re-issues the certificate and restarts the panel.
+   reused while valid. A new public IP updates the CSR and certificate without rotating the key.
+   An expired certificate is reissued. A malformed or incompatible existing key stops the run.
+   Changes notify the panel restart handler. The key stays on the panel.
    `x-ui setting -getCert` must point at these files, otherwise `x-ui cert -webCert -webCertKey` fixes it.
 2. **Install / update.** `x-ui -v` equal to `xui_version` (without the `v`) → nothing to do. Otherwise
    `install.sh <xui_version>` (taken from the same tag of `SBKubric/sane-3x-ui`, `XUI_REPO` set) runs with
@@ -1098,8 +1100,7 @@ to look; the first group that fails ends the run.
 
 ## Prerequisites
 
-- Python 3.12+ on the controller; `pip install -r requirements.txt` and
-  `ansible-galaxy collection install -r requirements.yml`.
+- Python 3.12+ on the controller; `pip install -r requirements.txt`. No external Ansible collections are required.
 - For the [neighbour target](#neighbour-target) scan: a Linux x86_64/aarch64 controller with outbound
   access to the edges' /24 on 443, `whois.cymru.com:43`, DNS and GitHub.
 - Root ssh access to every host of the profile (key-based, via the aliases above).
@@ -1172,7 +1173,6 @@ Tags in `site.yml`: `common`, `panel`, `hops`, `showcase`, `monserver`, `monclie
 1. **Controller.** Python 3.12+, then in the repo:
    ```sh
    pip install -r requirements.txt                          # ansible-core, ansible-lint
-   ansible-galaxy collection install -r requirements.yml    # community.crypto, community.general
    ```
 2. **ssh.** Root access by key (`~/.ssh/id_rsa` or `--private-key`) to every host of the profile. Put the
    addresses into the vault as `vault_hosts` (inventory hostname → IPv4), e.g.
@@ -1350,7 +1350,7 @@ are exercised on the stand. No Molecule. Locally without an ansible install:
 ```sh
 docker run --rm -v "$PWD":/work -w /work python:3.12-slim sh -c '
   pip install -q -r requirements.txt &&
-  ansible-galaxy collection install -r requirements.yml &&
+  python3 -B tests/panel/test_panel_tls.py -v &&
   ansible-lint &&
   for inv in inventories/*/; do for pb in site.yml wipe.yml verify.yml; do
     ansible-playbook -i "$inv" "$pb" --syntax-check; done; done &&
