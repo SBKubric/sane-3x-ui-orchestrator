@@ -1,0 +1,191 @@
+---
+- name: Install pinned L0 panel files on this disposable guest
+  hosts: l0_panel
+  connection: local
+  become: false
+  gather_facts: false
+  any_errors_fatal: true
+  module_defaults:
+    ansible.builtin.assert:
+      quiet: true
+    ansible.builtin.stat:
+      follow: false
+      get_mime: false
+      get_attributes: false
+      get_checksum: false
+  tasks:
+    - name: Require a single local unprivileged run
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - ansible_play_hosts_all | length == 1
+          - groups['all'] | length == 1
+          - ansible_connection in ['local', 'ansible.builtin.local']
+          - not (ansible_become | default(false) | bool)
+        fail_msg: L0 requires one local host without elevation or check mode
+
+    - name: Restrict the root to a canonical child of the temporary home outside this checkout
+      vars:
+        home_path: "{{ lookup('ansible.builtin.env', 'HOME') }}"
+        checkout: "{{ playbook_dir | realpath | dirname | dirname | dirname }}"
+      ansible.builtin.assert:
+        that:
+          - l0_root is string
+          - l0_root.startswith('/') and '$' not in l0_root
+          - l0_root | dirname == home_path and home_path != '/'
+          - l0_root | basename | length == 41
+          - l0_root | basename is match('^l0-panel-[0-9a-f]{32}$')
+          - l0_root == l0_root | realpath
+          - l0_root != checkout and not l0_root.startswith(checkout ~ '/')
+        fail_msg: Invalid L0 root
+
+    - name: Require exactly the controller's three pins
+      ansible.builtin.assert:
+        that:
+          - l0_artifacts is mapping
+          - l0_artifacts | list | sort == ['geoip.dat', 'x-ui', 'xray-linux-amd64']
+        fail_msg: Invalid L0 artifact set
+
+    - name: Require lowercase SHA-256 values
+      ansible.builtin.assert:
+        that:
+          - item is string and item | length == 64 and item is match('^[0-9a-f]{64}$')
+        fail_msg: Invalid L0 digest
+      loop: "{{ l0_artifacts.values() | list }}"
+
+    - name: Read the Linux module process owner without gathering host facts
+      ansible.builtin.stat:
+        path: /proc/self/status
+      register: process
+
+    - name: Inspect private input directories
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - "{{ l0_root }}"
+        - "{{ l0_root }}/stage"
+      register: inputs
+
+    - name: Require non-root ownership and private directories
+      ansible.builtin.assert:
+        that:
+          - process.stat.uid > 0
+          - item.stat.exists and item.stat.isdir and not item.stat.islnk
+          - item.stat.uid == process.stat.uid and item.stat.mode == '0700'
+        fail_msg: Invalid L0 input directory
+      loop: "{{ inputs.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Inspect destination including dangling links
+      ansible.builtin.stat:
+        path: "{{ l0_root }}/app"
+      register: destination
+
+    - name: Refuse to reuse any previous installation
+      ansible.builtin.assert:
+        that: not destination.stat.exists
+        fail_msg: L0 app already exists
+
+    - name: Inspect all entries before reading any staged content
+      ansible.builtin.find:
+        paths: "{{ l0_root }}/stage"
+        file_type: any
+        hidden: true
+        recurse: false
+        follow: false
+        get_checksum: false
+      register: entries
+
+    - name: Reject missing or extra entries, including hidden ones
+      ansible.builtin.assert:
+        that:
+          - entries.skipped_paths | length == 0
+          - entries.files | map(attribute='path') | map('basename') | sort == l0_artifacts | list | sort
+        fail_msg: Invalid L0 stage entries
+
+    - name: Reject links and non-private files before hashing
+      ansible.builtin.assert:
+        that:
+          - item.isreg and not item.islnk and item.nlink == 1
+          - item.uid == process.stat.uid and item.mode in ['0400', '0500', '0600', '0700']
+        fail_msg: Invalid L0 staged file
+      loop: "{{ entries.files }}"
+      loop_control:
+        label: "{{ item.path | basename }}"
+
+    - name: Hash the complete staged set before creating app
+      ansible.builtin.stat:
+        path: "{{ l0_root }}/stage/{{ item.name }}"
+        get_checksum: true
+        checksum_algorithm: sha256
+      loop: &layout
+        - {name: x-ui, dest: x-ui, mode: '0500'}
+        - {name: xray-linux-amd64, dest: bin/xray-linux-amd64, mode: '0500'}
+        - {name: geoip.dat, dest: bin/geoip.dat, mode: '0400'}
+      register: staged
+
+    - name: Validate every private input against its pin
+      ansible.builtin.assert:
+        that:
+          - item.stat.exists and item.stat.isreg and not item.stat.islnk
+          - item.stat.nlink == 1 and item.stat.uid == process.stat.uid
+          - item.stat.mode in ['0400', '0500', '0600', '0700']
+          - item.stat.checksum == l0_artifacts[item.item.name]
+        fail_msg: Invalid L0 staged artifact
+      loop: "{{ staged.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: Create the private application directories
+      ansible.builtin.file:
+        path: "{{ l0_root }}/{{ item }}"
+        state: directory
+        mode: '0700'
+        follow: false
+      loop: [app, app/bin]
+      register: created
+      failed_when: >-
+        not created.changed or created.state != 'directory' or
+        created.mode != '0700' or created.uid != process.stat.uid
+
+    - name: Copy only the pinned local files without replacing existing files
+      ansible.builtin.copy:
+        src: "{{ l0_root }}/stage/{{ item.name }}"
+        dest: "{{ l0_root }}/app/{{ item.dest }}"
+        remote_src: true
+        follow: false
+        force: false
+        mode: "{{ item.mode }}"
+      loop: *layout
+      register: copied
+      failed_when: not copied.changed
+
+    - name: Read back every installed file
+      ansible.builtin.stat:
+        path: "{{ l0_root }}/app/{{ item.dest }}"
+        get_checksum: true
+        checksum_algorithm: sha256
+      loop: *layout
+      register: installed
+
+    - name: Verify the installed files independently of copy results
+      ansible.builtin.assert:
+        that:
+          - item.stat.exists and item.stat.isreg and not item.stat.islnk
+          - item.stat.nlink == 1 and item.stat.uid == process.stat.uid
+          - item.stat.mode == item.item.mode
+          - item.stat.checksum == l0_artifacts[item.item.name]
+        fail_msg: Invalid L0 installed artifact
+      loop: "{{ installed.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+      register: verified
+
+    - name: Confirm completion only after all three checks
+      ansible.builtin.assert:
+        that:
+          - verified is succeeded and verified.results | length == 3
+          - verified.results | selectattr('skipped', 'defined') | selectattr('skipped') | list | length == 0
+        quiet: false
+        success_msg: L0 files verified
