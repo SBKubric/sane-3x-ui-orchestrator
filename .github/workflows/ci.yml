@@ -2,9 +2,8 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read
@@ -15,6 +14,34 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Validate PR route and select checks
+        id: route
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          python3 -IB .github/ci/test_route.py
+          python3 -IB .github/ci/route.py
+
+      - name: Identify affected role tests
+        id: touched
+        if: steps.route.outputs.mode == 'stack'
+        run: |
+          git diff --no-renames --name-only -z HEAD^1 HEAD -- > "$RUNNER_TEMP/paths"
+          while IFS= read -r -d '' path; do
+            case "$path" in
+              roles/*/*|tests/*/*)
+                part=${path#*/}
+                case "${part%%/*}" in
+                  common|hop|panel|monserver|monclient|showcase|wipe|lab)
+                    echo "${part%%/*}=yes" >> "$GITHUB_OUTPUT" ;;
+                esac ;;
+              wipe.yml) echo 'wipe=yes' >> "$GITHUB_OUTPUT" ;;
+            esac
+          done < "$RUNNER_TEMP/paths"
 
       - uses: actions/setup-python@v6
         with:
@@ -48,63 +75,95 @@ jobs:
             done
           done
 
+      - name: Offline lab and scope controls
+        if: steps.route.outputs.mode == 'full' || steps.touched.outputs.lab == 'yes'
+        run: |
+          export TMPDIR="$RUNNER_TEMP"
+          python3 -IB tests/lab/fresh/test_install.py -v
+          python3 -IB -m unittest discover -s tests/lab/recovery -v
+
+      - name: Synthetic validators and readiness
+        run: |
+          for suite in tests/{fleet_scope,lab_kit,lab_readiness,security_preflight}; do
+            python3 -B -m unittest discover -s "$suite" -v
+          done
+
       - name: neighbour.py (neighbour target scan and Reality handshake check) against fakes
+        if: steps.route.outputs.mode == 'full' || steps.touched.outputs.hop == 'yes'
         run: python3 tests/hop/test_neighbour_script.py
 
       - name: Role hop and verify.yml against the mock panel chain API
+        if: steps.route.outputs.mode == 'full' || steps.touched.outputs.hop == 'yes'
         run: python3 tests/hop/test_hop_role.py
 
       - name: Role panel inbounds and the targets check of verify.yml against the mock panel API
+        if: steps.route.outputs.mode == 'full' || steps.touched.outputs.panel == 'yes'
         run: python3 tests/panel/test_panel_inbounds.py
 
       - name: Role panel's «only 443» front (nginx settings, settings form, IP certificate, facts) against the mock panel API
+        if: steps.route.outputs.mode == 'full' || steps.touched.outputs.panel == 'yes'
         run: python3 tests/panel/test_panel_front.py
 
       - name: Role panel's geosite ru-inside (list, timer, Xray template rule) and its verify.yml check against the mock panel API
+        if: steps.route.outputs.mode == 'full' || steps.touched.outputs.panel == 'yes'
         run: python3 tests/panel/test_ru_inside.py
 
       - name: Role panel's WARP (registration, outbound, last rule) and its verify.yml check against the mock panel API
+        if: steps.route.outputs.mode == 'full' || steps.touched.outputs.panel == 'yes'
         run: python3 tests/panel/test_warp.py
 
       - name: Role panel's AmneziaWG mimicry (I1-I5, new server vs in use, apply flag) and AmneziaWG 3.0, and their verify.yml checks against the mock panel API
+        if: steps.route.outputs.mode == 'full' || steps.touched.outputs.panel == 'yes'
         run: python3 tests/panel/test_awg_mimic.py
 
       - name: Role panel's domain settings (public sub address, VPN name, DNSExit key, domain expiry, trusted front addresses) and verify.yml checks
+        if: steps.route.outputs.mode == 'full' || steps.touched.outputs.panel == 'yes'
         run: python3 tests/panel/test_domain.py
 
       - name: Role panel's captcha host (tgCaptchaHost through the CLI, a restart on a change, an old panel) and its verify.yml check
+        if: steps.route.outputs.mode == 'full' || steps.touched.outputs.panel == 'yes'
         run: python3 tests/panel/test_captcha_host.py
 
       - name: Probe links per path in verify.yml (mon-server)
+        if: steps.route.outputs.mode == 'full' || steps.touched.outputs.monserver == 'yes'
         run: python3 tests/monserver/test_verify_paths.py
 
       - name: Role monserver's Settings (panelUrl on 443 without panelCa) against a mock admin API
+        if: steps.route.outputs.mode == 'full' || steps.touched.outputs.monserver == 'yes'
         run: python3 tests/monserver/test_settings.py
 
       - name: verify.yml's «only 443» check (port scan, cover page, API login) on local listeners
+        if: steps.route.outputs.mode == 'full' || steps.touched.outputs.common == 'yes'
         run: python3 tests/common/test_verify_front.py
 
       - name: Role common's DNS check (dnscheck.py, dead nameservers dropped, systemd-resolved warned about) and its verify.yml step against local nameservers
+        if: steps.route.outputs.mode == 'full' || steps.touched.outputs.common == 'yes'
         run: python3 tests/common/test_dns.py
 
       - name: dnsexit.py (the showcase's DNS record) against a stand-in for DNSExit's API and nameserver
+        if: steps.route.outputs.mode == 'full' || steps.touched.outputs.showcase == 'yes'
         run: python3 tests/showcase/test_dnsexit_script.py
 
       - name: nginx and fail2ban for the showcase test (a real nginx run from a temp dir; fail2ban-regex for the filter)
+        if: steps.route.outputs.mode == 'full' || steps.touched.outputs.showcase == 'yes'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends nginx fail2ban curl openssl
 
       - name: Role showcase and its verify.yml step against local edges, the mock panel API and DNSExit
+        if: steps.route.outputs.mode == 'full' || steps.touched.outputs.showcase == 'yes'
         run: python3 tests/showcase/test_showcase_role.py
 
       - name: Role monclient inputs and unit
+        if: steps.route.outputs.mode == 'full' || steps.touched.outputs.monclient == 'yes'
         run: python3 tests/monclient/test_monclient_inputs.py
 
       - name: wipe.yml on local stand-in boxes
+        if: steps.route.outputs.mode == 'full' || steps.touched.outputs.wipe == 'yes'
         run: python3 tests/wipe/test_wipe.py
 
       - name: wipe.yml refuses without confirmation
+        if: steps.route.outputs.mode == 'full' || steps.touched.outputs.wipe == 'yes'
         run: |
           if ansible-playbook -i inventories/stand-full wipe.yml; then
             echo "wipe.yml ran without -e wipe_confirm=yes" >&2
