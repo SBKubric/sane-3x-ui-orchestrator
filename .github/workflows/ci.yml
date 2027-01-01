@@ -21,10 +21,10 @@ jobs:
       - name: Validate PR route and select checks
         id: route
         env:
-            HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
-            python3 -IB .github/ci/test_route.py
-            python3 -IB .github/ci/route.py
+          python3 -IB .github/ci/test_route.py
+          python3 -IB .github/ci/route.py
 
       - name: Identify affected role tests
         id: touched
