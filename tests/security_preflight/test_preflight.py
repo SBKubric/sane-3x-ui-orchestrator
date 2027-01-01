@@ -141,13 +141,27 @@ class PreflightTest(unittest.TestCase):
             ("runtime", json.dumps(runtime).replace('"monitoring_contract": 3', '"monitoring_contract": NaN')),
             ("runtime", b"\xff"),
             ("runtime", " " * (64 * 1024 + 1)),
-            ("runtime", "[" * 1200 + "]" * 1200),
+            ("runtime", "[" * 1200 + "]" * 1199),
         ):
             with self.subTest(label=label, input_prefix=raw[:12]):
                 left, right = (raw, json.dumps(runtime)) if label == "candidate" else (json.dumps(candidate), raw)
                 code, result = self.run_documents(left, right)
                 self.assertEqual((code, result["compatibility"]), (2, "invalid"))
                 self.assertEqual(result["issues"], [{"path": label, "reason": "unreadable_or_invalid_json"}])
+
+    def test_deep_array_is_denied_even_when_the_decoder_accepts_it(self):
+        # Balanced brackets are valid JSON. The decoder depth limit varies
+        # between Python versions; a parsed array still fails the object schema.
+        raw = "[" * 1200 + "]" * 1200
+        candidate, _ = inputs()
+        schema_error = [{"path": "runtime", "reason": "expected_object"}]
+        depth_error = [{"path": "runtime", "reason": "unreadable_or_invalid_json"}]
+        for document, allowed in (("[]", [schema_error]), (raw, [schema_error, depth_error])):
+            with self.subTest(length=len(document)):
+                code, result = self.run_documents(json.dumps(candidate), document)
+                self.assertEqual((code, result["compatibility"]), (2, "invalid"))
+                self.assertIn(result["issues"], allowed)
+                self.assertNotIn(raw, json.dumps(result))
 
     def test_missing_and_non_regular_runtime_inputs_fail_closed(self):
         with tempfile.TemporaryDirectory(dir=HERE) as tmp:
